@@ -26,11 +26,16 @@ set -euo pipefail
 readonly BIN_DIR="${HOME}/.local/bin"
 readonly CONFIG_DIR="${HOME}/.config/waystt"
 readonly CONFIG_FILE="${CONFIG_DIR}/.env"
-# System packages: pipewire-pulseaudio (audio), build toolchain for whisper-rs,
-# ydotool (typing) + wl-clipboard (clipboard fallback).
+# System packages:
+#   pipewire-pulseaudio  runtime audio
+#   rust cargo clang cmake gcc-c++  build toolchain (clang/cmake for whisper-rs)
+#   alsa-lib-devel pkgconf-pkg-config  cpal links ALSA via pkg-config
+#   openssl-devel  reqwest's native TLS
+#   ydotool wl-clipboard  typing + clipboard output
 readonly DNF_PACKAGES=(
   pipewire-pulseaudio
   rust cargo clang cmake gcc-c++
+  alsa-lib-devel pkgconf-pkg-config openssl-devel
   ydotool wl-clipboard
 )
 readonly YDOTOOL_SOCKET_LINE='export YDOTOOL_SOCKET=/tmp/.ydotool_socket'
