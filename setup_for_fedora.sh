@@ -66,8 +66,22 @@ phase_ydotool() {
     warn "Added ${USER} to 'input' group — log out and back in for this to take effect."
   fi
 
-  sudo systemctl enable --now ydotool.service
-  ok "ydotool.service enabled and started"
+  # Fedora runs ydotoold as root, which creates the socket root-only (0600) so a
+  # normal user cannot connect. Override ExecStart to pin the socket path and
+  # hand its ownership to this user via --socket-own.
+  local override_dir="/etc/systemd/system/ydotool.service.d"
+  sudo mkdir -p "${override_dir}"
+  sudo tee "${override_dir}/override.conf" >/dev/null <<EOF
+[Service]
+ExecStart=
+ExecStart=/usr/bin/ydotoold --socket-path=/tmp/.ydotool_socket --socket-own=$(id -u):$(id -g)
+EOF
+  sudo systemctl daemon-reload
+  ok "Installed ydotoold socket-ownership override"
+
+  sudo systemctl enable ydotool.service
+  sudo systemctl restart ydotool.service
+  ok "ydotool.service enabled and (re)started"
 
   # YDOTOOL_SOCKET must be exported in the shell that launches waystt.
   local rc="${HOME}/.bashrc"
