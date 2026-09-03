@@ -93,6 +93,10 @@ phase_build() {
   install -m 0755 "${script_dir}/target/release/waystt" "${BIN_DIR}/waystt"
   ok "Installed waystt -> ${BIN_DIR}/waystt"
 
+  # Install the push-to-talk launcher (the thing you actually bind to a key).
+  install -m 0755 "${script_dir}/waystt-ptt.sh" "${BIN_DIR}/waystt-ptt"
+  ok "Installed waystt-ptt -> ${BIN_DIR}/waystt-ptt"
+
   case ":${PATH}:" in
     *":${BIN_DIR}:"*) ok "${BIN_DIR} is on PATH" ;;
     *) warn "${BIN_DIR} is not on PATH — add: export PATH=\"\$HOME/.local/bin:\$PATH\"" ;;
@@ -124,52 +128,52 @@ EOF
 # --- phase: keybind ----------------------------------------------------------
 phase_keybind() {
   log "Push-to-talk keybind (manual — compositor-specific)"
-  local cmd='pgrep -x waystt >/dev/null && pkill --signal SIGUSR1 waystt || (waystt --pipe-to ydotool type --file - &)'
+  local launcher="${BIN_DIR}/waystt-ptt"
   local desktop="${XDG_CURRENT_DESKTOP:-unknown}"
 
   cat <<EOF
 
-The keybind toggles recording: first press starts, second press transcribes
-and types the result into the focused window.
+Bind a key to the launcher script. It toggles recording: first press starts,
+second press transcribes and types the result into the focused window.
+Pass 'copy' instead of 'type' to send the text to the clipboard.
 
 Command to bind:
-  ${cmd}
+  ${launcher} type
 
 Detected desktop: ${desktop}
 EOF
 
   case "${desktop,,}" in
     *gnome*)
-      cat <<'EOF'
+      cat <<EOF
 GNOME: Settings → Keyboard → View and Customize Shortcuts → Custom Shortcuts →
-add a shortcut. For the command, wrap it in sh -c:
-  sh -c 'pgrep -x waystt >/dev/null && pkill --signal SIGUSR1 waystt || (waystt --pipe-to ydotool type --file - &)'
+add a shortcut. Set the command to (use the full path — the keybind env has no PATH):
+  ${launcher} type
 Assign a key such as Super+R.
 EOF
       ;;
     *hyprland*)
-      cat <<'EOF'
+      cat <<EOF
 Hyprland: add to ~/.config/hypr/hyprland.conf:
-  bind = SUPER, R, exec, pgrep -x waystt >/dev/null && pkill --signal SIGUSR1 waystt || (waystt --pipe-to ydotool type --file - &)
+  bind = SUPER, R, exec, ${launcher} type
 EOF
       ;;
     *niri*)
-      cat <<'EOF'
+      cat <<EOF
 Niri: add to ~/.config/niri/config.kdl under binds { }:
-  Mod+R { spawn "sh" "-c" "pgrep -x waystt >/dev/null && pkill --signal SIGUSR1 waystt || (waystt --pipe-to ydotool type --file - &)"; }
+  Mod+R { spawn "${launcher}" "type"; }
 EOF
       ;;
     *)
-      warn "Unknown compositor — bind the command above using your desktop's keyboard settings."
+      warn "Unknown compositor — bind '${launcher} type' using your desktop's keyboard settings."
       ;;
   esac
 
-  cat <<'EOF'
+  cat <<EOF
 
-Quick test before binding:
-  waystt --pipe-to wl-copy &   # start (listen for "ding dong")
-  # speak a sentence...
-  pkill --signal SIGUSR1 waystt   # transcribe; result lands in the clipboard
+Quick test before binding (clipboard mode, no ydotool needed):
+  ${launcher} copy   # start (listen for "ding dong"), then speak
+  ${launcher} copy   # run again to transcribe; then check with: wl-paste
 EOF
 }
 
