@@ -7,7 +7,10 @@
 #
 # Output mode (arg or WAYSTT_PTT_MODE env, default "type"):
 #   type   Type the text into the focused window via ydotool.
-#   copy   Copy the text to the Wayland clipboard via wl-copy.
+#   paste  Put the text on the clipboard and send Ctrl+V — fastest, inserts the
+#          whole block at once regardless of length. Replaces clipboard contents
+#          and needs the target app to support Ctrl+V paste.
+#   copy   Copy the text to the Wayland clipboard via wl-copy (no auto-paste).
 #
 # Bound keybinds run in a minimal environment that does NOT source ~/.bashrc,
 # so we set YDOTOOL_SOCKET here rather than relying on the login shell.
@@ -18,12 +21,18 @@ export YDOTOOL_SOCKET="${YDOTOOL_SOCKET:-/tmp/.ydotool_socket}"
 # waystt is installed to ~/.local/bin, which may be absent from a keybind's PATH.
 export PATH="${HOME}/.local/bin:${PATH}"
 
+# Per-key delay (ms) for 'type' mode. ydotool defaults to ~20ms, which is slow
+# for long transcriptions; 0 types as fast as the daemon allows.
+readonly KEY_DELAY="${WAYSTT_KEY_DELAY:-0}"
+
 readonly MODE="${1:-${WAYSTT_PTT_MODE:-type}}"
 
 case "${MODE}" in
-  type) pipe_cmd=(ydotool type --file -) ;;
-  copy) pipe_cmd=(wl-copy) ;;
-  *) echo "waystt-ptt: unknown mode '${MODE}' (use 'type' or 'copy')" >&2; exit 2 ;;
+  type)  pipe_cmd=(ydotool type --key-delay "${KEY_DELAY}" --file -) ;;
+  # Ctrl+V via evdev keycodes: leftctrl=29, v=47 (press ctrl, tap v, release ctrl).
+  paste) pipe_cmd=(sh -c 'wl-copy && ydotool key 29:1 47:1 47:0 29:0') ;;
+  copy)  pipe_cmd=(wl-copy) ;;
+  *) echo "waystt-ptt: unknown mode '${MODE}' (use 'type', 'paste', or 'copy')" >&2; exit 2 ;;
 esac
 
 if pgrep -x waystt >/dev/null 2>&1; then
