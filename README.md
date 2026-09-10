@@ -219,8 +219,9 @@ OPENAI_API_KEY=your_api_key_here
 
 **Optional OpenAI settings:**
 ```bash
-# Whisper model (whisper-1 is default, most cost-effective)
-WHISPER_MODEL=whisper-1
+# Transcription model (gpt-transcribe is default and OpenAI's recommended model;
+# whisper-1 is the legacy, cheaper alternative)
+WHISPER_MODEL=gpt-transcribe
 
 # Force specific language (default: auto-detect)
 WHISPER_LANGUAGE=en

@@ -38,7 +38,7 @@ Waystt supports configuration via environment variables loaded from a `.env` fil
 
 ### Optional Transcription Settings
 
-- **`WHISPER_MODEL`**: OpenAI Whisper model to use (default: whisper-1)
+- **`WHISPER_MODEL`**: OpenAI transcription model to use (default: gpt-transcribe; `whisper-1` is the legacy alternative)
 - **`WHISPER_LANGUAGE`**: Language code or "auto" for auto-detection (default: auto)
 
 ### Optional Logging Settings

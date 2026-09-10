@@ -9,11 +9,14 @@ use std::path::{Path, PathBuf};
 /// recognized instead of being "corrected" into everyday words ("rebase" -> "re-base",
 /// "gRPC" -> "GRPC").
 ///
-/// Whisper treats this as text that *precedes* the audio, i.e. a prior over the vocabulary --
+/// The engine treats this as text that *precedes* the audio, i.e. a prior over the vocabulary --
 /// NOT an instruction. A bare keyword list is therefore what actually shifts token
 /// probabilities; imperative wording like "remove filler words" is ignored.
-/// Budget is 224 tokens; the engine silently drops anything past that.
-pub const DEFAULT_WHISPER_PROMPT: &str = "Software engineering dictation. Terms: Claude,Codex,DeepSeek, Kotlin, \
+///
+/// WHY-NOT longer: the legacy `whisper-1` model silently drops anything past 224 tokens, so the
+/// list stays within that budget to behave identically on both it and [`crate::transcription::openai::DEFAULT_MODEL`].
+pub const DEFAULT_WHISPER_PROMPT: &str =
+    "Software engineering dictation. Terms: Claude,Codex,DeepSeek, Kotlin, \
 TypeScript, Python, Bash, async, await, borrow checker, trait, struct, enum, generics, nullable, \
 refactor, repo, commit, rebase, merge conflict, pull request, CI/CD, Docker, Podman, Kubernetes, \
 Postgres, SQL, schema, migration, index, API, REST, gRPC, JSON, YAML, stdin, stdout, stderr, CLI, \
@@ -55,7 +58,7 @@ impl Default for Config {
             audio_buffer_duration_seconds: 300, // 5 minutes
             audio_sample_rate: 16000,           // Optimized for Whisper
             audio_channels: 1,                  // Mono
-            whisper_model: "whisper-1".to_string(),
+            whisper_model: crate::transcription::openai::DEFAULT_MODEL.to_string(),
             whisper_language: "auto".to_string(),
             whisper_prompt: Some(DEFAULT_WHISPER_PROMPT.to_string()),
             whisper_timeout_seconds: 60,
@@ -354,7 +357,7 @@ mod tests {
         assert_eq!(config.audio_buffer_duration_seconds, 300);
         assert_eq!(config.audio_sample_rate, 16000);
         assert_eq!(config.audio_channels, 1);
-        assert_eq!(config.whisper_model, "whisper-1");
+        assert_eq!(config.whisper_model, "gpt-transcribe");
         assert_eq!(config.whisper_language, "auto");
         assert_eq!(config.rust_log, "info");
         assert!(config.enable_audio_feedback);
@@ -382,7 +385,7 @@ mod tests {
             assert_eq!(config.audio_buffer_duration_seconds, 300);
             assert_eq!(config.audio_sample_rate, 16000);
             assert_eq!(config.audio_channels, 1);
-            assert_eq!(config.whisper_model, "whisper-1");
+            assert_eq!(config.whisper_model, "gpt-transcribe");
             assert_eq!(config.whisper_language, "auto");
             assert_eq!(config.whisper_timeout_seconds, 60);
             assert_eq!(config.whisper_max_retries, 3);
