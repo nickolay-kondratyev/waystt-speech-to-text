@@ -5,6 +5,22 @@
 use anyhow::Result;
 use std::path::{Path, PathBuf};
 
+/// Vocabulary bias sent to the transcription engine so software-engineering jargon is
+/// recognized instead of being "corrected" into everyday words ("rebase" -> "re-base",
+/// "gRPC" -> "GRPC").
+///
+/// Whisper treats this as text that *precedes* the audio, i.e. a prior over the vocabulary --
+/// NOT an instruction. A bare keyword list is therefore what actually shifts token
+/// probabilities; imperative wording like "remove filler words" is ignored.
+/// Budget is 224 tokens; the engine silently drops anything past that.
+pub const DEFAULT_WHISPER_PROMPT: &str = "Software engineering dictation. Terms: Rust, Kotlin, \
+TypeScript, Python, Bash, async, await, borrow checker, trait, struct, enum, generics, nullable, \
+refactor, repo, commit, rebase, merge conflict, pull request, CI/CD, Docker, Podman, Kubernetes, \
+Postgres, SQL, schema, migration, index, API, REST, gRPC, JSON, YAML, stdin, stdout, stderr, CLI, \
+env var, regex, mutex, race condition, idempotent, latency, throughput, cache, dependency \
+injection, unit test, integration test, mock, stack trace, timeout, Wayland, PipeWire, systemd, \
+ydotool, waystt.";
+
 /// Configuration for waystt loaded from environment variables
 #[derive(Debug, Clone)]
 pub struct Config {
@@ -16,6 +32,8 @@ pub struct Config {
     pub audio_channels: u16,
     pub whisper_model: String,
     pub whisper_language: String,
+    /// `None` disables the bias entirely (set `WHISPER_PROMPT` to an empty value).
+    pub whisper_prompt: Option<String>,
     pub whisper_timeout_seconds: u64,
     pub whisper_max_retries: u32,
     pub rust_log: String,
@@ -39,6 +57,7 @@ impl Default for Config {
             audio_channels: 1,                  // Mono
             whisper_model: "whisper-1".to_string(),
             whisper_language: "auto".to_string(),
+            whisper_prompt: Some(DEFAULT_WHISPER_PROMPT.to_string()),
             whisper_timeout_seconds: 60,
             whisper_max_retries: 3,
             rust_log: "info".to_string(),
@@ -108,6 +127,16 @@ impl Config {
 
         if let Ok(language) = std::env::var("WHISPER_LANGUAGE") {
             config.whisper_language = language;
+        }
+
+        // An explicitly empty WHISPER_PROMPT is the documented way to opt out of the bias,
+        // so it must be distinguished from the variable being unset.
+        if let Ok(prompt) = std::env::var("WHISPER_PROMPT") {
+            config.whisper_prompt = if prompt.trim().is_empty() {
+                None
+            } else {
+                Some(prompt)
+            };
         }
 
         if let Ok(timeout) = std::env::var("WHISPER_TIMEOUT_SECONDS") {
@@ -250,6 +279,7 @@ mod tests {
         env::remove_var("AUDIO_CHANNELS");
         env::remove_var("WHISPER_MODEL");
         env::remove_var("WHISPER_LANGUAGE");
+        env::remove_var("WHISPER_PROMPT");
         env::remove_var("WHISPER_TIMEOUT_SECONDS");
         env::remove_var("WHISPER_MAX_RETRIES");
         env::remove_var("RUST_LOG");
@@ -259,6 +289,60 @@ mod tests {
         env::remove_var("GOOGLE_SPEECH_LANGUAGE_CODE");
         env::remove_var("GOOGLE_SPEECH_MODEL");
         env::remove_var("GOOGLE_SPEECH_ALTERNATIVE_LANGUAGES");
+    }
+
+    #[test]
+    fn test_default_prompt_biases_toward_software_vocabulary() {
+        // GIVEN no WHISPER_PROMPT override
+        // THEN the built-in software-engineering bias is used
+        assert_eq!(
+            Config::default().whisper_prompt,
+            Some(DEFAULT_WHISPER_PROMPT.to_string())
+        );
+    }
+
+    #[tokio::test]
+    #[allow(clippy::await_holding_lock)]
+    async fn test_whisper_prompt_override_from_env() {
+        let _lock = ENV_MUTEX.lock().await;
+        clear_env_vars();
+
+        // GIVEN a custom vocabulary bias
+        env::set_var("WHISPER_PROMPT", "Kubernetes, kubectl, Helm");
+
+        // WHEN config is loaded THEN the custom bias replaces the default
+        let config = Config::from_env();
+
+        clear_env_vars();
+        assert_eq!(
+            config.whisper_prompt,
+            Some("Kubernetes, kubectl, Helm".to_string())
+        );
+    }
+
+    #[tokio::test]
+    #[allow(clippy::await_holding_lock)]
+    async fn test_empty_whisper_prompt_disables_bias() {
+        let _lock = ENV_MUTEX.lock().await;
+        clear_env_vars();
+
+        // GIVEN an explicitly empty WHISPER_PROMPT
+        env::set_var("WHISPER_PROMPT", "");
+
+        // WHEN config is loaded THEN no bias is sent at all
+        let config = Config::from_env();
+
+        clear_env_vars();
+        assert_eq!(config.whisper_prompt, None);
+    }
+
+    #[test]
+    fn test_default_prompt_fits_token_budget() {
+        // Whisper silently truncates past 224 tokens. Words are a coarse proxy, but a
+        // comma-separated term list tokenizes at well under 2 tokens per word, so staying
+        // under 130 words keeps a safe margin without needing a tokenizer dependency.
+        const MAX_WORDS: usize = 130;
+        assert!(DEFAULT_WHISPER_PROMPT.split_whitespace().count() < MAX_WORDS);
     }
 
     #[test]
