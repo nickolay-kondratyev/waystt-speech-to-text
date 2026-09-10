@@ -392,6 +392,18 @@ mkdir -p ~/.local/bin
 cp ./target/release/waystt ~/.local/bin/
 ```
 
+### Rebuilding after changes
+
+After editing Rust sources or build settings (`Cargo.toml`, `.cargo/config.toml`):
+
+```bash
+./build.sh
+```
+
+This runs `cargo build --release` and reinstalls both `waystt` and `waystt-ptt`
+into `~/.local/bin`. Nothing needs restarting — `waystt-ptt` spawns a fresh
+`waystt` on each keypress, so the next press uses the new binary.
+
 ## License
 
 Licensed under GPL v3.0 or later. Source code: https://github.com/sevos/waystt

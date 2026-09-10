@@ -96,7 +96,10 @@ EOF
 # --- phase: build ------------------------------------------------------------
 phase_build() {
   log "Building waystt (release)"
-  command -v cargo >/dev/null 2>&1 || die "cargo not found — run the 'deps' phase first."
+  # rustup installs cargo into ~/.cargo/bin, which non-login shells (and keybind/cron
+  # environments) do not have on PATH.
+  [[ -x "${HOME}/.cargo/bin/cargo" ]] && PATH="${HOME}/.cargo/bin:${PATH}"
+  command -v cargo >/dev/null 2>&1 || die "cargo not found — run the 'deps' phase first, or install rustup."
   local script_dir
   script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
   [[ -f "${script_dir}/Cargo.toml" ]] || die "Cargo.toml not found in ${script_dir} — run this script from the waystt repo."
