@@ -116,6 +116,7 @@ impl TranscriptionFactory {
                     Some(config.whisper_max_retries),
                     Some(config.whisper_model),
                     config.openai_base_url,
+                    config.whisper_prompt,
                 )?;
 
                 Ok(Box::new(client))
@@ -123,7 +124,8 @@ impl TranscriptionFactory {
             "local" => {
                 let config = crate::config::load_config();
                 let model_path = crate::config::Config::model_path(&config.whisper_model);
-                let provider = local::LocalWhisperProvider::new(&model_path)?;
+                let provider =
+                    local::LocalWhisperProvider::new(&model_path, config.whisper_prompt)?;
                 Ok(Box::new(provider))
             }
             "google" => {

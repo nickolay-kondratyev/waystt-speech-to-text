@@ -9,6 +9,7 @@ pub struct OpenAIProvider {
     max_retries: u32,
     model: String,
     base_url: String,
+    prompt: Option<String>,
 }
 
 impl OpenAIProvider {
@@ -18,6 +19,7 @@ impl OpenAIProvider {
         max_retries: Option<u32>,
         model: Option<String>,
         base_url: Option<String>,
+        prompt: Option<String>,
     ) -> Result<Self, TranscriptionError> {
         let timeout = Duration::from_secs(timeout_seconds.unwrap_or(30));
         let client = reqwest::Client::builder()
@@ -37,6 +39,7 @@ impl OpenAIProvider {
             max_retries: max_retries.unwrap_or(3),
             model: model.unwrap_or_else(|| "whisper-1".to_string()),
             base_url: base_url.unwrap_or_else(|| "https://api.openai.com/v1".to_string()),
+            prompt,
         })
     }
 
@@ -65,6 +68,10 @@ impl OpenAIProvider {
 
         if let Some(lang) = language {
             form = form.text("language", lang.to_string());
+        }
+
+        if let Some(prompt) = &self.prompt {
+            form = form.text("prompt", prompt.clone());
         }
 
         let response = self
@@ -204,6 +211,7 @@ mod tests {
             Some(3),
             Some("whisper-1".to_string()),
             None,
+            None,
         );
         assert!(provider.is_ok());
     }
@@ -211,7 +219,7 @@ mod tests {
     #[test]
     fn test_file_size_validation() {
         let provider =
-            OpenAIProvider::new_with_options("test-key".to_string(), None, None, None, None)
+            OpenAIProvider::new_with_options("test-key".to_string(), None, None, None, None, None)
                 .unwrap();
 
         // Test file too large
@@ -231,6 +239,7 @@ mod tests {
             Some(5),  // 5 retries
             Some("whisper-1".to_string()),
             Some("https://custom.api.com/v1".to_string()),
+            Some("custom prompt".to_string()),
         )
         .unwrap();
 
@@ -238,13 +247,14 @@ mod tests {
         assert_eq!(provider.max_retries, 5);
         assert_eq!(provider.model, "whisper-1");
         assert_eq!(provider.base_url, "https://custom.api.com/v1");
+        assert_eq!(provider.prompt, Some("custom prompt".to_string()));
     }
 
     #[test]
     fn test_openai_provider_defaults() {
         // Test with default configuration
         let provider =
-            OpenAIProvider::new_with_options("test-key".to_string(), None, None, None, None)
+            OpenAIProvider::new_with_options("test-key".to_string(), None, None, None, None, None)
                 .unwrap();
 
         assert_eq!(provider.api_key, "test-key");
@@ -253,10 +263,92 @@ mod tests {
         assert_eq!(provider.base_url, "https://api.openai.com/v1");
     }
 
+    /// A tiny but structurally valid WAV; the API is mocked, so only the request shape matters.
+    fn silent_wav() -> Vec<u8> {
+        crate::wav::WavEncoder::default()
+            .encode_to_wav(&[0.0f32; 16])
+            .unwrap()
+    }
+
+    const TRANSCRIPTION_PATH: &str = "/audio/transcriptions";
+    const PROMPT_FIELD_PATTERN: &str = "name=\"prompt\"";
+
+    #[tokio::test]
+    async fn test_prompt_is_sent_as_multipart_field() {
+        // GIVEN a provider configured with a vocabulary bias prompt
+        let mut server = mockito::Server::new_async().await;
+        let mock = server
+            .mock("POST", TRANSCRIPTION_PATH)
+            .match_body(mockito::Matcher::AllOf(vec![
+                mockito::Matcher::Regex(PROMPT_FIELD_PATTERN.to_string()),
+                mockito::Matcher::Regex("gRPC, Wayland".to_string()),
+            ]))
+            .with_status(200)
+            .with_body(r#"{"text": "rebase onto main"}"#)
+            .create_async()
+            .await;
+
+        let provider = OpenAIProvider::new_with_options(
+            "test-key".to_string(),
+            None,
+            Some(0), // fail fast instead of retrying a mismatched request
+            None,
+            Some(server.url()),
+            Some("gRPC, Wayland".to_string()),
+        )
+        .unwrap();
+
+        // WHEN audio is transcribed
+        let result = provider.transcribe_with_language(silent_wav(), None).await;
+
+        // THEN the request carried the prompt field
+        mock.assert_async().await;
+        assert_eq!(result.unwrap(), "rebase onto main");
+    }
+
+    #[tokio::test]
+    async fn test_prompt_field_omitted_when_not_configured() {
+        // GIVEN a provider with no prompt configured
+        let mut server = mockito::Server::new_async().await;
+        // Registered first so it wins if a prompt field is present at all.
+        let prompt_mock = server
+            .mock("POST", TRANSCRIPTION_PATH)
+            .match_body(mockito::Matcher::Regex(PROMPT_FIELD_PATTERN.to_string()))
+            .with_status(200)
+            .with_body(r#"{"text": ""}"#)
+            .expect(0)
+            .create_async()
+            .await;
+        let catch_all = server
+            .mock("POST", TRANSCRIPTION_PATH)
+            .with_status(200)
+            .with_body(r#"{"text": "hello"}"#)
+            .create_async()
+            .await;
+
+        let provider = OpenAIProvider::new_with_options(
+            "test-key".to_string(),
+            None,
+            Some(0),
+            None,
+            Some(server.url()),
+            None,
+        )
+        .unwrap();
+
+        // WHEN audio is transcribed
+        let result = provider.transcribe_with_language(silent_wav(), None).await;
+
+        // THEN no prompt field was sent
+        prompt_mock.assert_async().await;
+        catch_all.assert_async().await;
+        assert_eq!(result.unwrap(), "hello");
+    }
+
     #[test]
     fn test_file_size_boundary_conditions() {
         let provider =
-            OpenAIProvider::new_with_options("test-key".to_string(), None, None, None, None)
+            OpenAIProvider::new_with_options("test-key".to_string(), None, None, None, None, None)
                 .unwrap();
 
         let rt = tokio::runtime::Runtime::new().unwrap();

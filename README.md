@@ -225,6 +225,13 @@ WHISPER_MODEL=whisper-1
 # Force specific language (default: auto-detect)
 WHISPER_LANGUAGE=en
 
+# Vocabulary bias. Defaults to a software-engineering term list, so jargon like
+# "rebase", "gRPC" and "stderr" is recognized instead of being turned into
+# everyday words. Override with your own terms, or set empty to disable.
+# This is a vocabulary hint, not an instruction - a bare term list works best.
+# Max 224 tokens; also applies to the local provider.
+WHISPER_PROMPT=Rust, Kotlin, gRPC, Postgres, kubectl
+
 # API timeout in seconds
 WHISPER_TIMEOUT_SECONDS=60
 

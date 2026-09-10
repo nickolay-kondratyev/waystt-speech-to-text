@@ -6,10 +6,11 @@ use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextPar
 
 pub struct LocalWhisperProvider {
     context: WhisperContext,
+    prompt: Option<String>,
 }
 
 impl LocalWhisperProvider {
-    pub fn new(model_path: &Path) -> Result<Self, TranscriptionError> {
+    pub fn new(model_path: &Path, prompt: Option<String>) -> Result<Self, TranscriptionError> {
         if !model_path.exists() {
             return Err(TranscriptionError::ConfigurationError(format!(
                 "Model file not found: {}",
@@ -26,7 +27,10 @@ impl LocalWhisperProvider {
             TranscriptionError::ConfigurationError(format!("Failed to load model: {}", e))
         })?;
 
-        Ok(Self { context: ctx })
+        Ok(Self {
+            context: ctx,
+            prompt,
+        })
     }
 }
 
@@ -67,6 +71,9 @@ impl TranscriptionProvider for LocalWhisperProvider {
         params.set_print_special(false);
         params.set_print_progress(false);
         params.set_suppress_blank(true);
+        if let Some(prompt) = &self.prompt {
+            params.set_initial_prompt(prompt);
+        }
 
         state.full(params, &samples).map_err(|e| {
             TranscriptionError::ApiError(ApiErrorDetails {
