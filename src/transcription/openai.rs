@@ -3,6 +3,10 @@ use async_trait::async_trait;
 use serde_json::Value;
 use std::time::Duration;
 
+/// OpenAI's recommended transcription model. `whisper-1` is legacy and only needed
+/// for word/segment timestamps or translate-to-English, neither of which we use.
+pub const DEFAULT_MODEL: &str = "gpt-transcribe";
+
 pub struct OpenAIProvider {
     api_key: String,
     client: reqwest::Client,
@@ -37,7 +41,7 @@ impl OpenAIProvider {
             api_key,
             client,
             max_retries: max_retries.unwrap_or(3),
-            model: model.unwrap_or_else(|| "whisper-1".to_string()),
+            model: model.unwrap_or_else(|| DEFAULT_MODEL.to_string()),
             base_url: base_url.unwrap_or_else(|| "https://api.openai.com/v1".to_string()),
             prompt,
         })
@@ -259,7 +263,7 @@ mod tests {
 
         assert_eq!(provider.api_key, "test-key");
         assert_eq!(provider.max_retries, 3);
-        assert_eq!(provider.model, "whisper-1");
+        assert_eq!(provider.model, DEFAULT_MODEL);
         assert_eq!(provider.base_url, "https://api.openai.com/v1");
     }
 

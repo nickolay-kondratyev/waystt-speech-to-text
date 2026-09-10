@@ -55,7 +55,7 @@ impl Default for Config {
             audio_buffer_duration_seconds: 300, // 5 minutes
             audio_sample_rate: 16000,           // Optimized for Whisper
             audio_channels: 1,                  // Mono
-            whisper_model: "whisper-1".to_string(),
+            whisper_model: crate::transcription::openai::DEFAULT_MODEL.to_string(),
             whisper_language: "auto".to_string(),
             whisper_prompt: Some(DEFAULT_WHISPER_PROMPT.to_string()),
             whisper_timeout_seconds: 60,
@@ -354,7 +354,7 @@ mod tests {
         assert_eq!(config.audio_buffer_duration_seconds, 300);
         assert_eq!(config.audio_sample_rate, 16000);
         assert_eq!(config.audio_channels, 1);
-        assert_eq!(config.whisper_model, "whisper-1");
+        assert_eq!(config.whisper_model, "gpt-transcribe");
         assert_eq!(config.whisper_language, "auto");
         assert_eq!(config.rust_log, "info");
         assert!(config.enable_audio_feedback);
@@ -382,7 +382,7 @@ mod tests {
             assert_eq!(config.audio_buffer_duration_seconds, 300);
             assert_eq!(config.audio_sample_rate, 16000);
             assert_eq!(config.audio_channels, 1);
-            assert_eq!(config.whisper_model, "whisper-1");
+            assert_eq!(config.whisper_model, "gpt-transcribe");
             assert_eq!(config.whisper_language, "auto");
             assert_eq!(config.whisper_timeout_seconds, 60);
             assert_eq!(config.whisper_max_retries, 3);
