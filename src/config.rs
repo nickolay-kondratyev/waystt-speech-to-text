@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 /// NOT an instruction. A bare keyword list is therefore what actually shifts token
 /// probabilities; imperative wording like "remove filler words" is ignored.
 /// Budget is 224 tokens; the engine silently drops anything past that.
-pub const DEFAULT_WHISPER_PROMPT: &str = "Software engineering dictation. Terms: Rust, Kotlin, \
+pub const DEFAULT_WHISPER_PROMPT: &str = "Software engineering dictation. Terms: Claude,Codex,DeepSeek, Kotlin, \
 TypeScript, Python, Bash, async, await, borrow checker, trait, struct, enum, generics, nullable, \
 refactor, repo, commit, rebase, merge conflict, pull request, CI/CD, Docker, Podman, Kubernetes, \
 Postgres, SQL, schema, migration, index, API, REST, gRPC, JSON, YAML, stdin, stdout, stderr, CLI, \
