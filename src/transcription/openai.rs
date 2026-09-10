@@ -213,7 +213,7 @@ mod tests {
             "test-key".to_string(),
             Some(30),
             Some(3),
-            Some("whisper-1".to_string()),
+            Some(LEGACY_MODEL.to_string()),
             None,
             None,
         );
@@ -241,7 +241,7 @@ mod tests {
             "custom-key".to_string(),
             Some(60), // 60 second timeout
             Some(5),  // 5 retries
-            Some("whisper-1".to_string()),
+            Some(LEGACY_MODEL.to_string()),
             Some("https://custom.api.com/v1".to_string()),
             Some("custom prompt".to_string()),
         )
@@ -249,7 +249,7 @@ mod tests {
 
         assert_eq!(provider.api_key, "custom-key");
         assert_eq!(provider.max_retries, 5);
-        assert_eq!(provider.model, "whisper-1");
+        assert_eq!(provider.model, LEGACY_MODEL);
         assert_eq!(provider.base_url, "https://custom.api.com/v1");
         assert_eq!(provider.prompt, Some("custom prompt".to_string()));
     }
@@ -276,6 +276,10 @@ mod tests {
 
     const TRANSCRIPTION_PATH: &str = "/audio/transcriptions";
     const PROMPT_FIELD_PATTERN: &str = "name=\"prompt\"";
+    const MODEL_FIELD_PATTERN: &str = "name=\"model\"";
+    /// Stand-in for "any model the user configures" — deliberately not DEFAULT_MODEL,
+    /// so the override tests fail if the override is dropped.
+    const LEGACY_MODEL: &str = "whisper-1";
 
     #[tokio::test]
     async fn test_prompt_is_sent_as_multipart_field() {
@@ -306,6 +310,72 @@ mod tests {
         let result = provider.transcribe_with_language(silent_wav(), None).await;
 
         // THEN the request carried the prompt field
+        mock.assert_async().await;
+        assert_eq!(result.unwrap(), "rebase onto main");
+    }
+
+    #[tokio::test]
+    async fn test_default_model_is_sent_as_multipart_field() {
+        // GIVEN a provider left on its default model
+        let mut server = mockito::Server::new_async().await;
+        let mock = server
+            .mock("POST", TRANSCRIPTION_PATH)
+            .match_body(mockito::Matcher::AllOf(vec![
+                mockito::Matcher::Regex(MODEL_FIELD_PATTERN.to_string()),
+                mockito::Matcher::Regex(DEFAULT_MODEL.to_string()),
+            ]))
+            .with_status(200)
+            .with_body(r#"{"text": "rebase onto main"}"#)
+            .create_async()
+            .await;
+
+        let provider = OpenAIProvider::new_with_options(
+            "test-key".to_string(),
+            None,
+            Some(0), // fail fast instead of retrying a mismatched request
+            None,
+            Some(server.url()),
+            None,
+        )
+        .unwrap();
+
+        // WHEN audio is transcribed
+        let result = provider.transcribe_with_language(silent_wav(), None).await;
+
+        // THEN the request named the default model
+        mock.assert_async().await;
+        assert_eq!(result.unwrap(), "rebase onto main");
+    }
+
+    #[tokio::test]
+    async fn test_configured_model_is_sent_as_multipart_field() {
+        // GIVEN a provider pointed at the legacy model
+        let mut server = mockito::Server::new_async().await;
+        let mock = server
+            .mock("POST", TRANSCRIPTION_PATH)
+            .match_body(mockito::Matcher::AllOf(vec![
+                mockito::Matcher::Regex(MODEL_FIELD_PATTERN.to_string()),
+                mockito::Matcher::Regex(LEGACY_MODEL.to_string()),
+            ]))
+            .with_status(200)
+            .with_body(r#"{"text": "rebase onto main"}"#)
+            .create_async()
+            .await;
+
+        let provider = OpenAIProvider::new_with_options(
+            "test-key".to_string(),
+            None,
+            Some(0),
+            Some(LEGACY_MODEL.to_string()),
+            Some(server.url()),
+            None,
+        )
+        .unwrap();
+
+        // WHEN audio is transcribed
+        let result = provider.transcribe_with_language(silent_wav(), None).await;
+
+        // THEN the request carried the configured model, not the default
         mock.assert_async().await;
         assert_eq!(result.unwrap(), "rebase onto main");
     }
