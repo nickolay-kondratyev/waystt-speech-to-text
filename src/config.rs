@@ -2,6 +2,7 @@
 #![allow(clippy::cast_possible_truncation)]
 #![allow(clippy::cast_sign_loss)]
 
+use crate::audio::MAX_RECORDING_DURATION_SECONDS;
 use anyhow::Result;
 use std::path::{Path, PathBuf};
 
@@ -15,6 +16,10 @@ use std::path::{Path, PathBuf};
 ///
 /// WHY-NOT longer: the legacy `whisper-1` model silently drops anything past 224 tokens, so the
 /// list stays within that budget to behave identically on both it and [`crate::transcription::openai::DEFAULT_MODEL`].
+/// Recording is cut and sent for transcription at this length. Caps the audio payload sent
+/// to the transcription API (about 3.8 MB of 16 kHz 16-bit WAV at two minutes).
+pub const DEFAULT_MAX_RECORDING_SECONDS: f32 = 120.0;
+
 pub const DEFAULT_WHISPER_PROMPT: &str =
     "Software engineering dictation. Terms: Claude,Codex,DeepSeek, Kotlin, \
 TypeScript, Python, Bash, async, await, borrow checker, trait, struct, enum, generics, nullable, \
@@ -31,6 +36,8 @@ pub struct Config {
     pub openai_base_url: Option<String>,
     pub transcription_provider: String,
     pub audio_buffer_duration_seconds: usize,
+    /// Recording auto-stops and transcribes once it reaches this length.
+    pub max_recording_seconds: f32,
     pub audio_sample_rate: u32,
     pub audio_channels: u16,
     pub whisper_model: String,
@@ -56,6 +63,7 @@ impl Default for Config {
             openai_base_url: None,
             transcription_provider: "openai".to_string(),
             audio_buffer_duration_seconds: 300, // 5 minutes
+            max_recording_seconds: DEFAULT_MAX_RECORDING_SECONDS,
             audio_sample_rate: 16000,           // Optimized for Whisper
             audio_channels: 1,                  // Mono
             whisper_model: crate::transcription::openai::DEFAULT_MODEL.to_string(),
@@ -108,6 +116,12 @@ impl Config {
         if let Ok(duration) = std::env::var("AUDIO_BUFFER_DURATION_SECONDS") {
             if let Ok(parsed) = duration.parse::<usize>() {
                 config.audio_buffer_duration_seconds = parsed;
+            }
+        }
+
+        if let Ok(max_seconds) = std::env::var("MAX_RECORDING_SECONDS") {
+            if let Ok(parsed) = max_seconds.parse::<f32>() {
+                config.max_recording_seconds = parsed;
             }
         }
 
@@ -240,6 +254,18 @@ impl Config {
             ));
         }
 
+        // WHY the upper bound: the audio buffer keeps only the last MAX_RECORDING_DURATION_SECONDS,
+        // so a longer limit would silently drop the start of the recording.
+        if self.max_recording_seconds <= 0.0
+            || self.max_recording_seconds > MAX_RECORDING_DURATION_SECONDS as f32
+        {
+            return Err(anyhow::anyhow!(
+                "MAX_RECORDING_SECONDS must be greater than 0 and at most {}, got: {}",
+                MAX_RECORDING_DURATION_SECONDS,
+                self.max_recording_seconds
+            ));
+        }
+
         if self.audio_sample_rate == 0 {
             return Err(anyhow::anyhow!("AUDIO_SAMPLE_RATE must be greater than 0"));
         }
@@ -278,6 +304,7 @@ mod tests {
         env::remove_var("OPENAI_BASE_URL");
         env::remove_var("TRANSCRIPTION_PROVIDER");
         env::remove_var("AUDIO_BUFFER_DURATION_SECONDS");
+        env::remove_var("MAX_RECORDING_SECONDS");
         env::remove_var("AUDIO_SAMPLE_RATE");
         env::remove_var("AUDIO_CHANNELS");
         env::remove_var("WHISPER_MODEL");
@@ -346,6 +373,30 @@ mod tests {
         // under 130 words keeps a safe margin without needing a tokenizer dependency.
         const MAX_WORDS: usize = 130;
         assert!(DEFAULT_WHISPER_PROMPT.split_whitespace().count() < MAX_WORDS);
+    }
+
+    #[test]
+    fn test_default_max_recording_seconds_is_two_minutes() {
+        // GIVEN no MAX_RECORDING_SECONDS override
+        // WHEN config is built with defaults THEN recording is cut at two minutes
+        let config = Config::default();
+        assert_eq!(config.max_recording_seconds, 120.0);
+    }
+
+    #[tokio::test]
+    #[allow(clippy::await_holding_lock)]
+    async fn test_max_recording_seconds_read_from_env() {
+        let _lock = ENV_MUTEX.lock().await;
+        clear_env_vars();
+
+        // GIVEN an explicit MAX_RECORDING_SECONDS
+        env::set_var("MAX_RECORDING_SECONDS", "45");
+
+        // WHEN config is loaded THEN that limit is used
+        let config = Config::from_env();
+
+        clear_env_vars();
+        assert_eq!(config.max_recording_seconds, 45.0);
     }
 
     #[test]
@@ -549,6 +600,40 @@ mod tests {
             .unwrap_err()
             .to_string()
             .contains("AUDIO_BUFFER_DURATION_SECONDS"));
+    }
+
+    #[test]
+    fn test_config_validation_rejects_zero_max_recording_seconds() {
+        // GIVEN a max recording length of zero
+        let config = Config {
+            openai_api_key: Some("test-key".to_string()),
+            max_recording_seconds: 0.0,
+            ..Default::default()
+        };
+
+        // WHEN validated THEN it is refused, naming the variable
+        let result = config.validate();
+        assert!(result
+            .unwrap_err()
+            .to_string()
+            .contains("MAX_RECORDING_SECONDS"));
+    }
+
+    #[test]
+    fn test_config_validation_rejects_max_recording_seconds_above_buffer_cap() {
+        // GIVEN a max recording length longer than the audio buffer can hold
+        let config = Config {
+            openai_api_key: Some("test-key".to_string()),
+            max_recording_seconds: MAX_RECORDING_DURATION_SECONDS as f32 + 1.0,
+            ..Default::default()
+        };
+
+        // WHEN validated THEN it is refused, naming the variable
+        let result = config.validate();
+        assert!(result
+            .unwrap_err()
+            .to_string()
+            .contains("MAX_RECORDING_SECONDS"));
     }
 
     #[test]

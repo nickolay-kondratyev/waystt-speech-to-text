@@ -15,7 +15,7 @@ const SAMPLE_RATE: u32 = 16000;
 const CHANNELS: u16 = 1;
 
 // Memory management constants
-const MAX_RECORDING_DURATION_SECONDS: usize = 300; // 5 minutes max
+pub const MAX_RECORDING_DURATION_SECONDS: usize = 300; // 5 minutes max
 const MAX_BUFFER_SIZE: usize = SAMPLE_RATE as usize * MAX_RECORDING_DURATION_SECONDS;
 
 pub struct AudioRecorder {

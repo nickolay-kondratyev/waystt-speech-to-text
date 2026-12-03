@@ -394,6 +394,71 @@ async fn process_audio_for_transcription(
     }
 }
 
+/// Stops recording, transcribes the captured audio and exits the process.
+///
+/// WHY shared: the SIGUSR1 keybind and the MAX_RECORDING_SECONDS auto-stop must send the same
+/// payload the same way. Returns only when the audio could not be read (the process keeps running).
+#[cfg(not(test))]
+async fn stop_recording_and_transcribe(
+    recorder: &mut AudioRecorder,
+    beep_player: &BeepPlayer,
+    config: &Config,
+    pipe_to: Option<&Vec<String>>,
+) {
+    if let Err(e) = recorder.stop_recording() {
+        eprintln!("Failed to stop recording: {}", e);
+    } else if let Err(e) = beep_player.play_async(BeepType::RecordingStop).await {
+        eprintln!("Warning: Failed to play recording stop beep: {}", e);
+    }
+
+    let audio_data = match recorder.get_audio_data() {
+        Ok(audio_data) => audio_data,
+        Err(e) => {
+            eprintln!("Failed to get audio data: {}", e);
+            return;
+        }
+    };
+
+    let duration = recorder.get_recording_duration_seconds().unwrap_or(0.0);
+    eprintln!(
+        "Captured {} audio samples ({:.2} seconds)",
+        audio_data.len(),
+        duration
+    );
+
+    let exit_code = match process_audio_for_transcription(audio_data, 16000, config, pipe_to).await
+    {
+        Ok(exit_code) => {
+            eprintln!("Audio processing completed with exit code: {}", exit_code);
+            exit_code
+        }
+        Err(e) => {
+            eprintln!("Audio processing failed: {}", e);
+            1
+        }
+    };
+
+    if let Err(e) = recorder.clear_buffer() {
+        eprintln!("Failed to clear audio buffer: {}", e);
+    }
+
+    std::process::exit(exit_code);
+}
+
+/// Returns true once the recording has reached MAX_RECORDING_SECONDS.
+///
+/// WHY: caps the audio payload sent for transcription; the user does not need to press again.
+#[cfg(not(test))]
+fn recording_reached_max_length(recorder: &AudioRecorder, config: &Config) -> bool {
+    match recorder.get_recording_duration_seconds() {
+        Ok(seconds) => seconds >= config.max_recording_seconds,
+        Err(e) => {
+            eprintln!("Failed to read recording duration: {}", e);
+            false
+        }
+    }
+}
+
 #[tokio::main]
 async fn main() -> Result<()> {
     let args = Args::parse();
@@ -481,7 +546,10 @@ async fn main() -> Result<()> {
     // Give PipeWire a moment to start capturing
     tokio::time::sleep(tokio::time::Duration::from_millis(500)).await;
 
-    eprintln!("Ready. Send SIGUSR1 to transcribe and output to stdout.");
+    eprintln!(
+        "Ready. Send SIGUSR1 to transcribe and output to stdout, or wait {} seconds for an automatic stop.",
+        config.max_recording_seconds
+    );
 
     // Main event loop - process audio and wait for signals
     #[cfg(not(test))]
@@ -494,6 +562,21 @@ async fn main() -> Result<()> {
                 eprintln!("Error processing audio events: {}", e);
             }
 
+            if recording_reached_max_length(&recorder, &config) {
+                eprintln!(
+                    "Reached max recording length of {} seconds: stopping and transcribing",
+                    config.max_recording_seconds
+                );
+                stop_recording_and_transcribe(
+                    &mut recorder,
+                    &beep_player,
+                    &config,
+                    args.pipe_to.as_ref(),
+                )
+                .await;
+                break;
+            }
+
             // Check for signals with timeout
             match tokio::time::timeout(tokio::time::Duration::from_millis(50), signals.next()).await
             {
@@ -501,71 +584,13 @@ async fn main() -> Result<()> {
                     match signal {
                         SIGUSR1 => {
                             eprintln!("Received SIGUSR1: Stop recording, transcribe, and output");
-
-                            // Stop recording
-                            if let Err(e) = recorder.stop_recording() {
-                                eprintln!("Failed to stop recording: {}", e);
-                            } else {
-                                // Play recording stop beep
-                                if let Err(e) =
-                                    beep_player.play_async(BeepType::RecordingStop).await
-                                {
-                                    eprintln!("Warning: Failed to play recording stop beep: {}", e);
-                                }
-                            }
-
-                            // Get recorded audio data and process it
-                            match recorder.get_audio_data() {
-                                Ok(audio_data) => {
-                                    let duration =
-                                        recorder.get_recording_duration_seconds().unwrap_or(0.0);
-                                    eprintln!(
-                                        "Captured {} audio samples ({:.2} seconds)",
-                                        audio_data.len(),
-                                        duration
-                                    );
-
-                                    // Process audio for transcription
-                                    match process_audio_for_transcription(
-                                        audio_data,
-                                        16000, // Using fixed sample rate from audio module
-                                        &config,
-                                        args.pipe_to.as_ref(),
-                                    )
-                                    .await
-                                    {
-                                        Ok(exit_code) => {
-                                            eprintln!(
-                                                "Audio processing completed with exit code: {}",
-                                                exit_code
-                                            );
-
-                                            // Clear buffer to free memory
-                                            if let Err(e) = recorder.clear_buffer() {
-                                                eprintln!("Failed to clear audio buffer: {}", e);
-                                            }
-
-                                            // Exit with the appropriate code
-                                            std::process::exit(exit_code);
-                                        }
-                                        Err(e) => {
-                                            eprintln!("Audio processing failed: {}", e);
-
-                                            // Clear buffer to free memory
-                                            if let Err(e) = recorder.clear_buffer() {
-                                                eprintln!("Failed to clear audio buffer: {}", e);
-                                            }
-
-                                            // Exit with error code
-                                            std::process::exit(1);
-                                        }
-                                    }
-                                }
-                                Err(e) => {
-                                    eprintln!("Failed to get audio data: {}", e);
-                                }
-                            }
-
+                            stop_recording_and_transcribe(
+                                &mut recorder,
+                                &beep_player,
+                                &config,
+                                args.pipe_to.as_ref(),
+                            )
+                            .await;
                             break;
                         }
                         SIGTERM => {
